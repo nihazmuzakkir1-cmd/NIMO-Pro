@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Chakra Petch", sans-serif;
+  --font-sans: "Plus Jakarta Sans", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #070709;
+    color: #f4f4f5;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Custom subtle crimson neon shadows and sleek dark scrollbars */
+.neon-crimson-glow {
+  box-shadow: 0 0 22px -4px rgba(225, 29, 72, 0.45), 0 0 8px -2px rgba(244, 63, 94, 0.35);
+}
+
+.neon-crimson-subtle {
+  box-shadow: 0 0 18px -6px rgba(225, 29, 72, 0.32);
+}
+
+.neon-crimson-text {
+  text-shadow: 0 0 14px rgba(244, 63, 94, 0.45);
+}
+
+/* Range slider styling for sensitivity and HUD controls */
+input[type="range"].crimson-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: #22222a;
+  outline: none;
+}
+
+input[type="range"].crimson-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #f43f5e;
+  border: 2px solid #09090b;
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.65);
+  cursor: pointer;
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type="range"].crimson-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+input[type="range"].crimson-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #f43f5e;
+  border: 2px solid #09090b;
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.65);
+  cursor: pointer;
+}
+
+/* Custom dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0a0a0d;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #27272f;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #e11d48;
+}

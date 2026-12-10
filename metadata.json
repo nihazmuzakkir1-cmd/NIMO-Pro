@@ -1,0 +1,8 @@
+{
+  "name": "NIMO FF PANEL",
+  "description": "Interactive black-and-red tactical gaming panel UI preview with simulated toggles, sensitivity tuning, HUD customization, and floating overlay icon.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
