@@ -1,11 +1,36 @@
-import {Activity, Play, PowerOff, ShieldCheck, Square} from 'lucide-react';
+import {
+  Activity,
+  Crown,
+  KeyRound,
+  LogOut,
+  Play,
+  PowerOff,
+  ShieldCheck,
+  SlidersHorizontal,
+  Square,
+} from 'lucide-react';
 import {useEffect, useMemo, useRef, useState} from 'react';
+import {AccountMembershipPanel} from './components/AccountMembershipPanel';
+import {ActivationGate} from './components/ActivationGate';
+import {AdminKeyDashboard} from './components/AdminKeyDashboard';
 import {FeatureToggleCard} from './components/FeatureToggleCard';
 import {FloatingPanelWidget} from './components/FloatingPanelWidget';
+import {NativeOverlayControls} from './components/NativeOverlayControls';
 import {PlayerProfileCard} from './components/PlayerProfileCard';
 import {SensitivityAndHudPanel} from './components/SensitivityAndHudPanel';
 import {SimulatedViewport} from './components/SimulatedViewport';
 import {TopBar} from './components/TopBar';
+import {
+  ActivationSession,
+  MembershipInfo,
+  UserProfile,
+  clearActivationLocally,
+  getDeviceId,
+  getSavedServerUrl,
+  loadActivationLocally,
+  saveActivationLocally,
+  verifyActivationOnServer,
+} from './native/nimoBridge';
 import {
   DEFAULT_FEATURES,
   DEFAULT_HUD,
@@ -39,6 +64,21 @@ function loadStoredState() {
 export default function App() {
   const initial = useMemo(() => loadStoredState(), []);
 
+  // Activation, Customer & Admin session state (tokens strictly in memory)
+  const [authReady, setAuthReady] = useState(false);
+  const [deviceId, setDeviceId] = useState('NIMO-LOADING');
+  const [serverUrl, setServerUrl] = useState('');
+  const [activation, setActivation] = useState<ActivationSession | null>(null);
+  const [activationError, setActivationError] = useState<string | null>(null);
+  const [showAdminModal, setShowAdminModal] = useState(false);
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [customerToken, setCustomerToken] = useState<string | null>(null);
+  const [customerUser, setCustomerUser] = useState<UserProfile | null>(null);
+  const [customerMembership, setCustomerMembership] =
+    useState<MembershipInfo | null>(null);
+
+  // Simulator & Dashboard state
   const [isPanelActive, setIsPanelActive] = useState<boolean>(true);
   const [isFloatingOpen, setIsFloatingOpen] = useState<boolean>(false);
   const [activeSection, setActiveSection] = useState<
@@ -69,6 +109,60 @@ export default function App() {
   const calibrationRef = useRef<HTMLDivElement | null>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
 
+  // Bootstrap native Device ID, stored server URL, and verify stored activation
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [devId, savedUrl, storedActivation] = await Promise.all([
+          getDeviceId(),
+          getSavedServerUrl(),
+          loadActivationLocally(),
+        ]);
+        if (!active) return;
+        setDeviceId(devId);
+        setServerUrl(savedUrl);
+
+        if (storedActivation && storedActivation.valid) {
+          if (
+            storedActivation.expiresAt &&
+            Date.now() > Date.parse(storedActivation.expiresAt)
+          ) {
+            await clearActivationLocally();
+            if (!active) return;
+            setActivation(null);
+            setActivationError('Expired Key');
+          } else {
+            try {
+              const verified = await verifyActivationOnServer(
+                storedActivation,
+                savedUrl,
+              );
+              if (!active) return;
+              if (verified.ok) {
+                await saveActivationLocally(verified.session);
+                setActivation(verified.session);
+              } else {
+                await clearActivationLocally();
+                setActivation(null);
+                setActivationError(verified.message);
+              }
+            } catch {
+              // Preserve verified local Keystore session when offline if not expired
+              setActivation(storedActivation);
+            }
+          }
+        }
+      } finally {
+        if (active) setAuthReady(true);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -79,6 +173,12 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [features, sensitivity, hud, profile]);
+
+  const handleDeactivate = async () => {
+    await clearActivationLocally();
+    setActivation(null);
+    setActivationError(null);
+  };
 
   const handleToggleFeature = (key: FeatureKey) => {
     setFeatures((prev) => ({
@@ -171,6 +271,65 @@ export default function App() {
       ? FEATURE_LIST
       : FEATURE_LIST.filter((f) => f.category === categoryFilter);
 
+  if (!authReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#070709] text-sm text-zinc-400">
+        Verifying device activation...
+      </div>
+    );
+  }
+
+  if (!activation) {
+    return (
+      <>
+        <ActivationGate
+          deviceId={deviceId}
+          serverUrl={serverUrl}
+          customerToken={customerToken}
+          initialError={activationError}
+          onServerUrlChange={(url) => setServerUrl(url)}
+          onActivated={(session) => {
+            setActivation(session);
+            setActivationError(null);
+          }}
+          onOpenAdmin={() => setShowAdminModal(true)}
+          onOpenAccount={() => setShowAccountModal(true)}
+        />
+        {showAdminModal && (
+          <AdminKeyDashboard
+            serverUrl={serverUrl}
+            adminToken={adminToken}
+            onAdminTokenChange={setAdminToken}
+            onClose={() => setShowAdminModal(false)}
+          />
+        )}
+        {showAccountModal && (
+          <AccountMembershipPanel
+            deviceId={deviceId}
+            serverUrl={serverUrl}
+            customerToken={customerToken}
+            customerUser={customerUser}
+            onSessionChange={(tok, usr, mem) => {
+              setCustomerToken(tok);
+              setCustomerUser(usr);
+              setCustomerMembership(mem);
+            }}
+            onClose={() => setShowAccountModal(false)}
+          />
+        )}
+      </>
+    );
+  }
+
+  const planLabel =
+    activation.plan === '1d'
+      ? '1-Day'
+      : activation.plan === '7d'
+        ? '7-Day'
+        : activation.plan === '30d'
+          ? '30-Day'
+          : 'Lifetime';
+
   return (
     <div id="top" className="min-h-screen bg-[#070709] text-zinc-100">
       <TopBar
@@ -181,7 +340,7 @@ export default function App() {
       />
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 pb-24 sm:space-y-8 sm:px-6 sm:py-8">
-        {/* Command Hero Bar: Panel Title + Connection Status + START / STOP Controls */}
+        {/* Command Hero Bar: Panel Title + Connection Status + License Status + START / STOP Controls */}
         <section
           aria-label="Panel Command Bar"
           className="relative overflow-hidden rounded-2xl border border-zinc-800/90 bg-[#0d0d12] p-5 sm:p-7"
@@ -216,10 +375,25 @@ export default function App() {
                 <span className="text-zinc-600" aria-hidden="true">
                   ·
                 </span>
-                <span className="inline-flex items-center gap-1 text-zinc-400">
-                  <ShieldCheck className="h-3.5 w-3.5 text-zinc-400" />
-                  UI Simulation Only
+                <span className="inline-flex items-center gap-1.5 text-emerald-400">
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span>
+                    {planLabel} License
+                    {activation.expiresAt
+                      ? ` · Expires ${new Date(activation.expiresAt).toLocaleDateString()}`
+                      : ' · Never Expires'}
+                  </span>
                 </span>
+                {customerMembership && (
+                  <>
+                    <span className="text-zinc-600" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-zinc-300">
+                      Account: {customerUser?.name}
+                    </span>
+                  </>
+                )}
               </div>
 
               <h1 className="font-display mt-2.5 text-3xl font-bold tracking-wide text-white text-balance sm:text-4xl">
@@ -228,10 +402,41 @@ export default function App() {
               </h1>
 
               <p className="mt-2 max-w-xl text-sm leading-relaxed text-zinc-400">
-                Interactive black-and-red tactical gaming dashboard with
-                simulated module switches, live HUD customization, sensitivity
-                sliders, and a draggable floating overlay icon.
+                Activated gaming companion dashboard featuring native Android
+                floating overlay tools, sensitivity guides, HUD layout training,
+                and interactive simulator controls.
               </p>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAccountModal(true)}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-3 text-xs font-medium text-zinc-300 hover:border-rose-500/40 hover:text-white cursor-pointer"
+                >
+                  <Crown className="h-3.5 w-3.5 text-rose-400" />
+                  Account &amp; Orders
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAdminModal(true)}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-3 text-xs font-medium text-zinc-300 hover:border-rose-500/40 hover:text-white cursor-pointer"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-rose-400" />
+                  Admin Key Console
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDeactivate()}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-3 text-xs font-medium text-zinc-400 hover:border-rose-500/40 hover:text-rose-300 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Switch Key
+                </button>
+                <span className="inline-flex items-center gap-1 px-1 text-xs text-zinc-500">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Standalone Companion
+                </span>
+              </div>
             </div>
 
             {/* START PANEL & STOP PANEL Buttons */}
@@ -264,6 +469,11 @@ export default function App() {
             </div>
           </div>
         </section>
+
+        {/* Native Android Floating Overlay System Controls */}
+        <NativeOverlayControls
+          onOpenWebFloat={() => setIsFloatingOpen(true)}
+        />
 
         {/* Player Profile Section */}
         <PlayerProfileCard
@@ -301,7 +511,7 @@ export default function App() {
               </h2>
               <p className="text-xs text-zinc-400">
                 All switches control simulated visual states in the preview
-                canvas and floating panel.
+                canvas and in-app floating panel.
               </p>
             </div>
 
@@ -375,7 +585,7 @@ export default function App() {
       </main>
 
       <footer className="border-t border-zinc-900 bg-[#070709] py-6 text-center text-xs text-zinc-500">
-        NIMO FF PANEL · Interactive Browser UI Preview · Simulated Controls Only
+        NIMO FF PANEL · Standalone Companion & Simulator
       </footer>
 
       {/* Floating Gaming Icon & Expandable Floating Overlay */}
@@ -388,6 +598,30 @@ export default function App() {
         onStartPanel={() => setIsPanelActive(true)}
         onStopPanel={() => setIsPanelActive(false)}
       />
+
+      {showAdminModal && (
+        <AdminKeyDashboard
+          serverUrl={serverUrl}
+          adminToken={adminToken}
+          onAdminTokenChange={setAdminToken}
+          onClose={() => setShowAdminModal(false)}
+        />
+      )}
+
+      {showAccountModal && (
+        <AccountMembershipPanel
+          deviceId={deviceId}
+          serverUrl={serverUrl}
+          customerToken={customerToken}
+          customerUser={customerUser}
+          onSessionChange={(tok, usr, mem) => {
+            setCustomerToken(tok);
+            setCustomerUser(usr);
+            setCustomerMembership(mem);
+          }}
+          onClose={() => setShowAccountModal(false)}
+        />
+      )}
     </div>
   );
 }
