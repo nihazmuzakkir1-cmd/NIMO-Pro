@@ -1,0 +1,13 @@
+{
+  "appId": "com.nimoff.panel",
+  "appName": "NIMO FF PANEL",
+  "webDir": "dist",
+  "backgroundColor": "#070709",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#070709"
+  }
+}
